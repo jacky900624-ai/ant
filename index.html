@@ -1,0 +1,1657 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🐜 糖廠 - 放置遊戲</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --accent: #f59e0b;
+      --success: #22c55e;
+      --clover: #4ade80;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 1rem;
+    }
+    #game-container {
+      width: 100%;
+      max-width: 1300px;
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 1rem;
+    }
+    @media (max-width: 900px) { 
+      #game-container { grid-template-columns: 1fr; max-width: 600px; }
+    }
+    header {
+      grid-column: 1 / -1;
+      text-align: center;
+      background: var(--panel);
+      padding: 1rem;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+    h1 { font-size: 1.5rem; color: var(--accent); margin-bottom: 0.3rem; }
+    .stats { display: flex; justify-content: center; gap: 1rem; font-size: 0.9rem; flex-wrap: wrap; }
+    .stat-val { color: var(--accent); font-weight: bold; }
+    .hint { font-size: 0.7rem; color: #64748b; margin-top: 0.4rem; }
+
+    #play-area {
+      position: relative;
+      height: 840px;
+      background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      overflow: hidden;
+      box-shadow: inset 0 0 30px rgba(0,0,0,0.5);
+    }
+    #play-area.raining::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: repeating-linear-gradient(
+        transparent, transparent 2px,
+        rgba(59, 130, 246, 0.1) 2px,
+        rgba(59, 130, 246, 0.1) 4px
+      );
+      animation: rain 0.5s linear infinite;
+      pointer-events: none;
+      z-index: 5;
+    }
+    @keyframes rain {
+      0% { background-position: 0 0; }
+      100% { background-position: 0 20px; }
+    }
+    #play-area.sunny {
+      background: linear-gradient(180deg, #1e3a5f 0%, #0f172a 100%);
+    }
+    #play-area.sunny::after {
+      content: '☀️';
+      position: absolute;
+      top: 10px; right: 10px;
+      font-size: 2rem;
+      animation: sunPulse 2s infinite;
+      pointer-events: none;
+      z-index: 5;
+    }
+    @keyframes sunPulse {
+      0%, 100% { transform: scale(1); filter: drop-shadow(0 0 10px #fbbf24); }
+      50% { transform: scale(1.1); filter: drop-shadow(0 0 20px #fbbf24); }
+    }
+
+    #nest {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 90px;
+      height: 55px;
+      background: linear-gradient(135deg, #78350f, #451a03);
+      border-radius: 40% 40% 15% 15%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.85rem;
+      color: #fbbf24;
+      font-weight: bold;
+      box-shadow: 0 6px 15px rgba(0,0,0,0.6);
+      z-index: 10;
+      transition: transform 0.15s ease, background 0.5s ease;
+      cursor: pointer;
+    }
+    #nest:active { transform: translate(-50%, -50%) scale(0.95); }
+    #nest.golden {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #fff;
+      box-shadow: 0 0 20px rgba(245, 158, 11, 0.6);
+    }
+    #nest.diamond {
+      background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+      color: #fff;
+      box-shadow: 0 0 25px rgba(59, 130, 246, 0.8);
+    }
+    #field { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; }
+    
+    .food, .worker { position: absolute; transform: translate(-50%, -50%); pointer-events: none; }
+    .food { width: 34px; height: 34px; z-index: 20; filter: drop-shadow(0 0 6px rgba(255,255,255,0.3)); }
+    .worker { 
+      width: 26px; height: 26px; z-index: 30; 
+      filter: drop-shadow(0 2px 4px rgba(0,0,0,0.6));
+      transition: transform 0.3s ease-out;
+    }
+    .worker.cooperating {
+      filter: drop-shadow(0 0 10px rgba(168, 85, 247, 0.8));
+    }
+    .cargo {
+      position: absolute;
+      top: -18px; left: 50%; transform: translateX(-50%);
+      width: 16px; height: 16px;
+      animation: bounce 0.5s infinite alternate, wobble 0.3s infinite ease-in-out;
+      filter: drop-shadow(0 2px 3px rgba(0,0,0,0.5));
+      pointer-events: none; z-index: 31;
+    }
+    @keyframes bounce { from { transform: translateX(-50%) translateY(0); } to { transform: translateX(-50%) translateY(-5px); } }
+    @keyframes wobble {
+      0%, 100% { transform: translateX(-50%) rotate(-3deg); }
+      50% { transform: translateX(-50%) rotate(3deg); }
+    }
+
+    .particle {
+      position: absolute;
+      width: 6px; height: 6px;
+      background: #fbbf24;
+      border-radius: 50%;
+      pointer-events: none;
+      animation: particleExplode 0.8s ease-out forwards;
+      z-index: 100;
+    }
+    @keyframes particleExplode {
+      0% { transform: translate(0, 0) scale(1); opacity: 1; }
+      100% { transform: translate(var(--tx), var(--ty)) scale(0); opacity: 0; }
+    }
+
+    #side-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 0.8rem;
+      max-height: calc(100vh - 120px);
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    #side-panel::-webkit-scrollbar { width: 4px; }
+    #side-panel::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+
+    .panel { 
+      background: var(--panel); 
+      padding: 0.8rem; 
+      border-radius: 10px; 
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    h2 { 
+      font-size: 1rem; 
+      margin-bottom: 0.6rem; 
+      color: var(--accent); 
+      display: flex; 
+      align-items: center; 
+      gap: 0.4rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .btn-grid { display: flex; flex-direction: column; gap: 0.5rem; }
+    .btn {
+      padding: 0.6rem 0.7rem; 
+      border: none; 
+      border-radius: 8px; 
+      background: #334155; 
+      color: var(--text);
+      cursor: pointer; 
+      text-align: left; 
+      transition: 0.2s;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      position: relative;
+    }
+    .btn:hover:not(:disabled) { background: #475569; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn.primary { background: var(--accent); color: #000; font-weight: bold; }
+    .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    
+    .btn[data-tooltip]:hover::after {
+      content: attr(data-tooltip);
+      position: absolute;
+      left: 100%; top: 50%;
+      transform: translateY(-50%);
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 0.5rem;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      white-space: normal;
+      width: 200px;
+      z-index: 1000;
+      border: 1px solid var(--border);
+      margin-left: 0.5rem;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+    }
+    
+    .btn-content {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.4rem;
+      min-width: 0;
+    }
+    .btn-label {
+      display: flex;
+      align-items: center;
+      gap: 0.3rem;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    .btn-label img { flex-shrink: 0; }
+    .btn-reward {
+      font-size: 0.7rem;
+      opacity: 0.7;
+      margin-top: 0.15rem;
+      white-space: nowrap;
+    }
+    
+    .btn-meta { 
+      display: flex; 
+      gap: 0.4rem; 
+      justify-content: center; 
+      flex-shrink: 0;
+    }
+    .meta-btn {
+      padding: 0.4rem 0.8rem; 
+      background: transparent; 
+      border: 1px solid #4b5563;
+      color: #9ca3af; 
+      border-radius: 6px; 
+      cursor: pointer;
+      white-space: nowrap;
+      font-size: 0.85rem;
+    }
+    .meta-btn:hover { background: #374151; color: #e5e7eb; }
+
+    .achievement {
+      padding: 0.5rem 0.6rem; 
+      margin-bottom: 0.4rem; 
+      background: #334155; 
+      border-radius: 6px;
+      opacity: 0.5; 
+      transition: all 0.3s; 
+      border-left: 3px solid #475569;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .achievement.unlocked {
+      opacity: 1; 
+      background: linear-gradient(135deg, #065f46, #047857);
+      border-left-color: var(--success);
+    }
+    .achievement-header { 
+      display: flex; 
+      justify-content: space-between; 
+      align-items: center; 
+      margin-bottom: 0.15rem; 
+    }
+    .achievement-title { font-weight: bold; color: var(--text); font-size: 0.85rem; }
+    .achievement-desc { font-size: 0.7rem; color: #94a3b8; }
+    .achievement.unlocked .achievement-desc { color: #d1fae5; }
+
+    .factory-item {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem;
+      background: #1e293b;
+      border-radius: 6px;
+      margin-bottom: 0.3rem;
+    }
+    .factory-item img { width: 22px; height: 22px; flex-shrink: 0; }
+    .factory-info { flex: 1; min-width: 0; }
+    .factory-name { font-size: 0.85rem; font-weight: bold; display: flex; align-items: center; gap: 0.3rem; }
+    .factory-desc { font-size: 0.7rem; color: #94a3b8; margin-top: 0.1rem; }
+    .lvl-badge { 
+      background: #334155; padding: 0.1rem 0.3rem; border-radius: 4px; 
+      font-size: 0.65rem; color: #94a3b8; font-weight: normal; 
+    }
+    .factory-btn {
+      padding: 0.25rem 0.6rem;
+      background: var(--accent);
+      border: none;
+      border-radius: 4px;
+      color: #000;
+      font-size: 0.75rem;
+      font-weight: bold;
+      cursor: pointer;
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+    .factory-btn:hover:not(:disabled) { background: var(--accent-hover); }
+    .factory-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .max-badge {
+      padding: 0.15rem 0.4rem;
+      background: var(--success);
+      border-radius: 4px;
+      color: #fff;
+      font-size: 0.7rem;
+      font-weight: bold;
+      flex-shrink: 0;
+    }
+
+    .insect-entry {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 0.6rem;
+      background: #1e293b;
+      border-radius: 6px;
+      margin-bottom: 0.3rem;
+      white-space: nowrap;
+    }
+    .insect-entry img { width: 24px; height: 24px; flex-shrink: 0; }
+    .insect-info { flex: 1; min-width: 0; }
+    .insect-name { font-size: 0.85rem; font-weight: bold; }
+    .insect-desc { font-size: 0.7rem; color: #94a3b8; }
+    .insect-entry.unlocked .insect-desc { color: #d1fae5; }
+    .insect-btn {
+      padding: 0.3rem 0.6rem;
+      background: var(--accent);
+      border: none;
+      border-radius: 4px;
+      color: #000;
+      font-size: 0.75rem;
+      font-weight: bold;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .insect-btn:hover:not(:disabled) { background: var(--accent-hover); }
+    .insect-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .insect-badge {
+      padding: 0.15rem 0.4rem;
+      background: var(--success);
+      border-radius: 4px;
+      color: #fff;
+      font-size: 0.7rem;
+      font-weight: bold;
+      flex-shrink: 0;
+    }
+
+    .float-text {
+      position: absolute; 
+      color: var(--success); 
+      font-weight: bold; 
+      font-size: 0.9rem;
+      pointer-events: none; 
+      animation: floatUp 1s ease-out forwards; 
+      z-index: 100;
+      text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+    }
+    @keyframes floatUp { 0% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(-35px); } }
+    #toast {
+      position: fixed; bottom: 2rem; left: 50%; transform: translateX(-50%);
+      background: #1e293b; color: #fbbf24; padding: 0.7rem 1.2rem;
+      border-radius: 8px; opacity: 0; transition: opacity 0.3s; pointer-events: none;
+      border: 1px solid var(--accent); white-space: nowrap; z-index: 200;
+    }
+    #toast.show { opacity: 1; }
+
+    .sell-panel {
+      margin-top: 0.5rem;
+      padding: 0.5rem;
+      background: #0f172a;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    .sell-title {
+      font-size: 0.8rem;
+      color: var(--accent);
+      margin-bottom: 0.3rem;
+    }
+    .sell-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0.3rem;
+    }
+    .sell-btn {
+      padding: 0.3rem;
+      background: #dc2626;
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      font-size: 0.7rem;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .sell-btn:hover:not(:disabled) { background: #b91c1c; }
+    .sell-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* 統計面板樣式 */
+    .stats-panel {
+      margin-top: 0.5rem;
+      padding: 0.5rem;
+      background: #0f172a;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    .stats-title {
+      font-size: 0.8rem;
+      color: var(--accent);
+      margin-bottom: 0.3rem;
+    }
+    .stats-item {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      padding: 0.2rem 0;
+      border-bottom: 1px solid #334155;
+    }
+    .stats-item:last-child {
+      border-bottom: none;
+    }
+    .stats-label {
+      color: #94a3b8;
+    }
+    .stats-value {
+      color: var(--success);
+      font-weight: bold;
+    }
+
+    /* 幸運草兌換樣式修復 */
+    .clover-counter {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem;
+      background: #064e3b;
+      border-radius: 6px;
+      margin-bottom: 0.5rem;
+      border: 1px solid var(--clover);
+    }
+    .clover-counter img { 
+      width: 20px; 
+      height: 20px;
+      flex-shrink: 0;
+    }
+    .clover-text { 
+      font-size: 0.85rem; 
+      color: var(--clover); 
+      font-weight: bold; 
+    }
+    .progress-bar {
+      width: 100%;
+      height: 4px;
+      background: #1e293b;
+      border-radius: 2px;
+      margin-top: 0.2rem;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      background: var(--clover);
+      transition: width 0.3s ease;
+    }
+
+    .clover-redeem {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem;
+      background: linear-gradient(135deg, #064e3b, #065f46);
+      border-radius: 6px;
+      margin-bottom: 0.3rem;
+      border: 1px solid #10b981;
+    }
+    .clover-redeem img { 
+      width: 24px; 
+      height: 24px; 
+      flex-shrink: 0;
+    }
+    .redeem-info { flex: 1; min-width: 0; }
+    .redeem-name { 
+      font-size: 0.85rem; 
+      font-weight: bold; 
+      color: var(--clover); 
+    }
+    .redeem-desc { 
+      font-size: 0.7rem; 
+      color: #6ee7b7; 
+      margin-top: 0.1rem; 
+    }
+    .redeem-btn {
+      padding: 0.3rem 0.6rem;
+      background: var(--clover);
+      border: none;
+      border-radius: 4px;
+      color: #000;
+      font-size: 0.75rem;
+      font-weight: bold;
+      cursor: pointer;
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+    .redeem-btn:hover:not(:disabled) { background: #22c55e; }
+    .redeem-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .worker.butterfly {
+      filter: drop-shadow(0 0 8px rgba(168, 85, 247, 0.6));
+      animation: flutter 0.5s infinite alternate;
+    }
+    @keyframes flutter {
+      0% { transform: translate(-50%, -50%) rotate(-5deg); }
+      100% { transform: translate(-50%, -50%) rotate(5deg); }
+    }
+    .worker.worker-ant {
+      filter: drop-shadow(0 0 8px rgba(34, 197, 94, 0.6));
+    }
+    .worker.water-strider {
+      filter: drop-shadow(0 0 8px rgba(59, 130, 246, 0.6));
+    }
+    .worker.beetle {
+      filter: drop-shadow(0 0 8px rgba(139, 69, 19, 0.6));
+    }
+    .worker.hummingbird {
+      filter: drop-shadow(0 0 8px rgba(236, 72, 153, 0.6));
+      animation: flutter 0.3s infinite alternate;
+    }
+    .worker.mantis {
+      filter: drop-shadow(0 0 8px rgba(34, 197, 94, 0.8));
+    }
+    .worker.resting {
+      opacity: 0.5;
+    }
+    
+    .coffee-indicator {
+      position: absolute;
+      top: 10px; left: 10px;
+      background: rgba(146, 64, 14, 0.9);
+      color: #fff;
+      padding: 0.3rem 0.6rem;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      z-index: 50;
+      display: none;
+    }
+    .coffee-indicator.active { display: block; }
+    
+    .weather-timer {
+      position: absolute;
+      top: 10px; right: 10px;
+      padding: 0.3rem 0.6rem;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      font-weight: bold;
+      z-index: 50;
+      display: none;
+    }
+    .weather-timer.rain {
+      background: rgba(59, 130, 246, 0.9);
+      color: #fff;
+      display: block;
+    }
+    .weather-timer.sunny {
+      background: rgba(251, 191, 36, 0.9);
+      color: #000;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <header>
+      <h1>🐜 糖廠</h1>
+      <div class="stats">
+        <div>💰 <span class="stat-val" id="coins">100</span> / 10M</div>
+        <div>🐜 <span class="stat-val" id="ant-count">1/1</span></div>
+        <div>⚡ <span class="stat-val" id="ant-speed">1.0x</span></div>
+        <div>🏠 Lv.<span class="stat-val" id="nest-lv">1</span></div>
+        <div>🍀 <span class="stat-val" id="clover-count">0</span></div>
+      </div>
+      <div class="hint">🔊 點擊開啟音效 | 🖱️ 點擊蟻巢 +1金幣 | ⌨️ Space 快速點擊</div>
+    </header>
+
+    <div id="play-area">
+      <div id="nest" title="點擊獲得 +1 金幣">🏠 巢</div>
+      <div id="field"></div>
+      <div class="coffee-indicator" id="coffee-indicator">☕ 咖啡加成中</div>
+      <div class="weather-timer" id="weather-timer"></div>
+    </div>
+
+    <div id="side-panel">
+      <div class="panel">
+        <h2>🛒 食物商店</h2>
+        <div class="btn-grid" id="food-shop"></div>
+      </div>
+      <div class="panel">
+        <h2>⬆️ 巢升級</h2>
+        <div class="btn-grid" id="upgrade-shop"></div>
+      </div>
+      <div class="panel">
+        <h2>🏭 食物工廠</h2>
+        <div id="factory-list"></div>
+      </div>
+      <div class="panel">
+        <h2>🍀 幸運草兌換</h2>
+        <div class="clover-counter">
+          <img src="image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%234ade80' d='M12 2C9 2 7 4 7 6c0 1.5.8 2.8 2 3.5C7.8 10.2 6 12.5 6 15c0 3 2.7 5.5 6 5.5s6-2.5 6-5.5c0-2.5-1.8-4.8-3-5.5C16.2 8.8 17 7.5 17 6c0-2-2-4-5-4z'/></svg>" alt="🍀">
+          <div style="flex:1">
+            <div class="clover-text"><span id="clover-display">0</span> 片幸運草</div>
+            <div class="progress-bar">
+              <div class="progress-fill" id="clover-progress" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+        <div id="redeem-list"></div>
+      </div>
+      <div class="panel">
+        <h2>🐛 昆蟲圖鑑</h2>
+        <div id="insect-list"></div>
+        <div class="sell-panel">
+          <div class="sell-title">💸 販售昆蟲 (80%價格)</div>
+          <div class="sell-grid" id="sell-grid"></div>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>📊 統計資料</h2>
+        <div class="stats-panel" id="stats-panel">
+          <div class="stats-item">
+            <span class="stats-label">總售出物品:</span>
+            <span class="stats-value" id="total-items-sold">0</span>
+          </div>
+          <div class="stats-item">
+            <span class="stats-label">總獲得金錢:</span>
+            <span class="stats-value" id="total-money-earned">0</span>
+          </div>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>🏆 成就系統</h2>
+        <div id="achievement-list"></div>
+      </div>
+      <div class="btn-meta">
+        <button class="meta-btn" id="save-btn">💾 保存</button>
+        <button class="meta-btn" id="reset-btn">🗑️ 重置</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script>
+    const createAsset = (svgContent) => {
+      const blob = new Blob([svgContent], {type: 'image/svg+xml'});
+      return URL.createObjectURL(blob);
+    };
+
+    const ASSETS = {
+      ant: createAsset(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#4a5568" d="M32 16a6 6 0 1 1 0 12 6 6 0 0 1 0-12zm0 24a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM24 22h16v4H24z"/><path stroke="#1e293b" stroke-width="2" d="M22 18l-6-6M42 18l6-6M22 46l-6 6M42 46l6 6"/></svg>`),
+      redAnt: createAsset(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#dc2626" d="M32 16a6 6 0 1 1 0 12 6 6 0 0 1 0-12zm0 24a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM24 22h16v4H24z"/><path stroke="#7f1d1d" stroke-width="2" d="M22 18l-6-6M42 18l6-6M22 46l-6 6M42 46l6 6"/></svg>`),
+      worker: createAsset(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#22c55e" d="M32 16a6 6 0 1 1 0 12 6 6 0 0 1 0-12zm0 24a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM24 22h16v4H24z"/><path stroke="#15803d" stroke-width="2" d="M22 18l-6-6M42 18l6-6M22 46l-6 6M42 46l6 6"/></svg>`),
+      butterfly: createAsset(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#a855f7" d="M32 20c-8 0-16 8-16 16s8 8 16 8 16 0 16-8-8-16-16-16z"/><circle cx="32" cy="20" r="4" fill="#c084fc"/><path fill="#7c3aed" d="M32 20l-8-8 4 4z"/><path fill="#7c3aed" d="M32 20l8-8-4 4z"/></svg>`),
+      bee: createAsset(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><ellipse cx="32" cy="32" rx="12" ry="16" fill="#fbbf24"/><path stroke="#1f2937" stroke-width="2" d="M26 22h12M26 30h12M26 38h12M26 46h12"/><path fill="#93c5fd" opacity="0.8" d="M18 18c-3-8 8-12 12-4s-8 12-12 4zM46 18c3-8-8-12-12-4s8 12 12 4z"/></svg>`),
+      waterStrider: createAsset(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#3b82f6" d="M32 20c-4 0-8 4-8 8s4 8 8 8 8-4 8-8-4-8-8-8z"/><line x1="24" y1="28" x2="12" y2="24" stroke="#3b82f6" stroke-width="2"/><line x1="40" y1="28" x2="52" y2="24" stroke="#3b82f6" stroke-width="2"/><line x1="24" y1="32" x2="12" y2="36" stroke="#3b82f6" stroke-width="2"/><line x1="40" y1="32" x2="52" y2="36" stroke="#3b82f6" stroke-width="2"/></svg>`),
+      beetle: createAsset(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><ellipse cx="32" cy="32" rx="14" ry="18" fill="#8b4513"/><path fill="#a0522d" d="M32 14c-6 0-10 8-10 18s4 18 10 18 10-8 10-18-4-18-10-18z"/><path fill="#654321" d="M32 14v36"/></svg>`),
+      hummingbird: createAsset(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#ec4899" d="M32 20c-6 0-12 6-12 12s6 12 12 12 12-6 12-12-6-12-12-12z"/><path fill="#f472b6" d="M44 20l8-4-4 8z"/></svg>`),
+      mantis: createAsset(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#22c55e" d="M32 16c-4 0-8 4-8 8v24c0 4 4 8 8 8s8-4 8-8V24c0-4-4-8-8-8z"/><path fill="#16a34a" d="M24 24l-8-8M40 24l8-8"/></svg>`),
+      candy: createAsset(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="14" fill="#ff6b6b"/><path d="M18 32l-6-4 4-6 6 4zm28 0l6 4-4 6-6-4z" fill="#fff" opacity="0.85"/></svg>`),
+      apple: createAsset(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="36" r="16" fill="#ef4444"/><path d="M32 20c0-5 5-9 10-7-5 2-8 7-10 7z" fill="#22c55e"/></svg>`),
+      grape: createAsset(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="26" cy="28" r="8" fill="#9333ea"/><circle cx="38" cy="28" r="8" fill="#9333ea"/><circle cx="32" cy="40" r="8" fill="#9333ea"/><circle cx="20" cy="40" r="8" fill="#9333ea"/><circle cx="44" cy="40" r="8" fill="#9333ea"/></svg>`),
+      melon: createAsset(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="34" r="18" fill="#22c55e"/><path d="M20 28q12-6 24 0" stroke="#15803d" stroke-width="2" fill="none"/><circle cx="26" cy="30" r="2" fill="#166534" opacity="0.5"/><circle cx="38" cy="28" r="2" fill="#166534" opacity="0.5"/></svg>`),
+      peach: createAsset(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#fca5a5" d="M32 16c-10 0-18 10-18 22s8 18 18 18 18-6 18-18-8-22-18-22z"/><path fill="#f87171" d="M32 16c-4 0-8 4-8 10s4 10 8 10 8-4 8-10-4-10-8-10z"/></svg>`),
+      honey: createAsset(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M20 20h24l-4 32H24z" fill="#f59e0b" rx="2"/><path d="M22 22h20l-3 28H25z" fill="#d97706" opacity="0.3"/><circle cx="32" cy="36" r="4" fill="#fbbf24"/><path d="M28 18q4-4 8 0" stroke="#92400e" stroke-width="2" fill="none"/></svg>`),
+      clover: createAsset(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#4ade80" d="M12 2C9 2 7 4 7 6c0 1.5.8 2.8 2 3.5C7.8 10.2 6 12.5 6 15c0 3 2.7 5.5 6 5.5s6-2.5 6-5.5c0-2.5-1.8-4.8-3-5.5C16.2 8.8 17 7.5 17 6c0-2-2-4-5-4z"/></svg>`)
+    };
+
+    const Audio = {
+      ctx: null,
+      init() { 
+        if (!this.ctx) { 
+          this.ctx = new (window.AudioContext || window.webkitAudioContext)(); 
+          document.removeEventListener('click', this.init); 
+        } 
+        if (this.ctx.state === 'suspended') this.ctx.resume(); 
+      },
+      playTone(freq, type, duration, vol, delay = 0) {
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type; osc.frequency.value = freq;
+        const startTime = this.ctx.currentTime + delay;
+        gain.gain.setValueAtTime(vol, startTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, startTime + duration);
+        osc.connect(gain); gain.connect(this.ctx.destination);
+        osc.start(startTime); osc.stop(startTime + duration);
+      },
+      play(type) {
+        if (!this.ctx) return;
+        switch(type) {
+          case 'click': this.playTone(600, 'sine', 0.08, 0.1); this.playTone(900, 'sine', 0.05, 0.05, 0.05); break;
+          case 'pickup': this.playTone(400, 'triangle', 0.06, 0.08); this.playTone(600, 'triangle', 0.04, 0.04, 0.04); break;
+          case 'deliver': this.playTone(800, 'sine', 0.12, 0.12); this.playTone(1200, 'sine', 0.1, 0.08, 0.08); break;
+          case 'upgrade': this.playTone(300, 'square', 0.15, 0.05); this.playTone(800, 'square', 0.1, 0.03, 0.1); break;
+          case 'bee': this.playTone(1000, 'sawtooth', 0.1, 0.04); this.playTone(1500, 'sawtooth', 0.08, 0.02, 0.05); break;
+          case 'nest': this.playTone(500, 'sine', 0.05, 0.06); break;
+          case 'unlock': this.playTone(440, 'sine', 0.1, 0.1); this.playTone(880, 'sine', 0.2, 0.08, 0.1); break;
+          case 'achievement': 
+            this.playTone(523, 'sine', 0.4, 0.1, 0);
+            this.playTone(659, 'sine', 0.4, 0.1, 0.1);
+            this.playTone(783, 'sine', 0.4, 0.1, 0.2);
+            this.playTone(1046, 'sine', 0.6, 0.1, 0.3);
+            break;
+          case 'clover': this.playTone(800, 'sine', 0.1, 0.1); this.playTone(1000, 'sine', 0.15, 0.08, 0.1); break;
+          case 'coffee': this.playTone(300, 'sine', 0.2, 0.1); break;
+          case 'rain': this.playTone(400, 'sine', 0.3, 0.05); this.playTone(500, 'sine', 0.3, 0.05, 0.1); break;
+          case 'sunny': this.playTone(600, 'sine', 0.2, 0.1); this.playTone(800, 'sine', 0.2, 0.08, 0.1); this.playTone(1000, 'sine', 0.3, 0.06, 0.2); break;
+          case 'butterfly': this.playTone(700, 'sine', 0.15, 0.08); this.playTone(900, 'sine', 0.15, 0.06, 0.1); break;
+          case 'sell': this.playTone(300, 'sine', 0.1, 0.1); this.playTone(400, 'sine', 0.15, 0.08, 0.1); break;
+        }
+      }
+    };
+    document.addEventListener('click', () => Audio.init(), { once: true });
+
+    const MAX_COINS = 10000000;
+    const MAX_FOODS = 100;
+
+    const CONFIG = {
+      startCoins: 100,
+      foods: [
+        { id: 'candy', name: '🍬 糖果', cost: 15, reward: 25, src: ASSETS.candy, color: '#ff6b6b', weight: 1 },
+        { id: 'grape', name: '🍇 葡萄', cost: 30, reward: 40, src: ASSETS.grape, color: '#9333ea', weight: 1 },
+        { id: 'apple', name: '🍎 蘋果', cost: 50, reward: 60, src: ASSETS.apple, color: '#ef4444', weight: 1 },
+        { id: 'honey', name: '🍯 蜂蜜', cost: 500, reward: 1000, src: ASSETS.honey, color: '#f59e0b', weight: 1 },
+        { id: 'melon', name: '🍉 西瓜', cost: 600, reward: 1500, src: ASSETS.melon, color: '#22c55e', weight: 2 },
+        { id: 'peach', name: '🍑 水蜜桃', cost: 750, reward: 800, src: ASSETS.peach, color: '#fca5a5', weight: 1 }
+      ],
+      factoryItems: [
+        { id: 'candy', name: '🍬 糖果', baseInterval: 60, baseCost: 400, src: ASSETS.candy },
+        { id: 'apple', name: '🍎 蘋果', baseInterval: 120, baseCost: 800, src: ASSETS.apple },
+        { id: 'grape', name: '🍇 葡萄', baseInterval: 180, baseCost: 1200, src: ASSETS.grape },
+        { id: 'melon', name: '🍉 西瓜', baseInterval: 600, baseCost: 8000, src: ASSETS.melon },
+        { id: 'peach', name: '🍑 水蜜桃', baseInterval: 900, baseCost: 12000, src: ASSETS.peach },
+        { id: 'honey', name: '🍯 蜂蜜', baseInterval: 500, baseCost: 3500, src: ASSETS.honey }
+      ],
+      upgrades: {
+        speed: { id: 'speed', name: '🏃 搬運速度', baseCost: 80, costMult: 1.5, desc: '移動速度 +25%/級' },
+        count: { id: 'count', name: '👥 數量', baseCost: 150, costMult: 1.7, desc: '出動上限 +1/級' },
+        nest: { id: 'nest', name: '🏰 巢擴建', baseCost: 250, costMult: 2.2, desc: '容量+3, 被動+2/秒' }
+      },
+      insects: [
+        { id: 'ant', name: '🐜 黑', cost: 0, src: ASSETS.ant, desc: '標準速度與報酬', speedMult: 1.0, rewardMult: 1.0, strength: 1, default: true },
+        { id: 'redAnt', name: '🐜 紅', cost: 500, src: ASSETS.redAnt, desc: '速度x2, 報酬x0.5', speedMult: 2.0, rewardMult: 0.5, strength: 1 },
+        { id: 'waterStrider', name: '🦟 水', cost: 750, src: ASSETS.waterStrider, desc: '平時x0.75, 雨天x2', speedMult: 0.75, rewardMult: 0.75, strength: 1 },
+        { id: 'beetle', name: '🪲 獨角', cost: 1500, src: ASSETS.beetle, desc: '速度x1.1, 力量2', speedMult: 1.1, rewardMult: 1.0, strength: 2 },
+        { id: 'hummingbird', name: '🐦 蜂', cost: 2500, src: ASSETS.hummingbird, desc: '速度x3.5, 報酬x0.45', speedMult: 3.5, rewardMult: 0.45, strength: 1 },
+        { id: 'mantis', name: '🦗 ', cost: 3500, src: ASSETS.mantis, desc: '速度x5, 休息5秒', speedMult: 5.0, rewardMult: 1.0, strength: 1 }
+      ],
+      bee: { rewardMult: 3, src: ASSETS.bee },
+      achievements: [
+        { id: 'ach1', name: '初出茅廬', target: 1000, icon: '🥉', desc: '累積 1,000 金幣' },
+        { id: 'ach2', name: '小有成就', target: 5000, icon: '🥈', desc: '累積 5,000 金幣' },
+        { id: 'ach3', name: '富甲一方', target: 10000, icon: '🥇', desc: '累積 10,000 金幣' },
+        { id: 'ach4', name: '糖業大亨', target: 100000, icon: '💎', desc: '累積 100,000 金幣' }
+      ]
+    };
+
+    let state = {
+      coins: CONFIG.startCoins,
+      lastSave: Date.now(),
+      upgrades: { speed: 0, count: 0, nest: 0 },
+      achievements: [],
+      entities: [],
+      fieldSize: { w: 0, h: 0 },
+      nestPos: { x: 0, y: 0 },
+      factoryLevels: { candy: 0, apple: 0, grape: 0, melon: 0, peach: 0, honey: 0 },
+      factoryTimers: { candy: 0, apple: 0, grape: 0, melon: 0, peach: 0, honey: 0 },
+      insectsUnlocked: { ant: true, redAnt: false, waterStrider: false, beetle: false, hummingbird: false, mantis: false },
+      insectCounts: { ant: 1, redAnt: 0, waterStrider: 0, beetle: 0, hummingbird: 0, mantis: 0 },
+      nextBeeSpawn: 60000 + Math.random() * 60000,
+      totalClicks: 0,
+      clovers: 0,
+      foodsPicked: 0,
+      coffeeActive: false,
+      coffeeEnd: 0,
+      rainActive: false,
+      rainEnd: 0,
+      sunnyActive: false,
+      sunnyEnd: 0,
+      butterflies: 0,
+      workerAnts: 0,
+      // 統計資料
+      totalItemsSold: 0,
+      totalMoneyEarned: 0
+    };
+
+    let gameLoopId, lastTime, beeTimer = 0;
+
+    const els = {
+      coins: document.getElementById('coins'),
+      antCount: document.getElementById('ant-count'),
+      antSpeed: document.getElementById('ant-speed'),
+      nestLv: document.getElementById('nest-lv'),
+      cloverCount: document.getElementById('clover-count'),
+      cloverDisplay: document.getElementById('clover-display'),
+      cloverProgress: document.getElementById('clover-progress'),
+      foodShop: document.getElementById('food-shop'),
+      upgradeShop: document.getElementById('upgrade-shop'),
+      factoryList: document.getElementById('factory-list'),
+      redeemList: document.getElementById('redeem-list'),
+      insectList: document.getElementById('insect-list'),
+      sellGrid: document.getElementById('sell-grid'),
+      statsPanel: document.getElementById('stats-panel'),
+      totalItemsSold: document.getElementById('total-items-sold'),
+      totalMoneyEarned: document.getElementById('total-money-earned'),
+      achievementList: document.getElementById('achievement-list'),
+      field: document.getElementById('field'),
+      nest: document.getElementById('nest'),
+      playArea: document.getElementById('play-area'),
+      coffeeIndicator: document.getElementById('coffee-indicator'),
+      weatherTimer: document.getElementById('weather-timer'),
+      toast: document.getElementById('toast')
+    };
+
+    function formatNumber(num) {
+      if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
+      if (num >= 1000) return (num / 1000).toFixed(1) + 'K';
+      return Math.floor(num).toString();
+    }
+
+    function getCost(type) { return Math.floor(CONFIG.upgrades[type].baseCost * Math.pow(CONFIG.upgrades[type].costMult, state.upgrades[type])); }
+    function getSpeed() { return 260 * (1 + state.upgrades.speed * 0.25); }
+    function getMaxAnts() { return 1 + state.upgrades.count + state.upgrades.nest * 3; }
+    function getPassive() { return state.upgrades.nest * 2; }
+    function getFoodCount() { return state.entities.filter(e => e.type === 'food').length; }
+    function getTotalAnts() { return state.entities.filter(e => e.type !== 'food').length; }
+
+    function createParticles(x, y) {
+      const particleCount = 8;
+      for (let i = 0; i < particleCount; i++) {
+        const particle = document.createElement('div');
+        particle.className = 'particle';
+        particle.style.left = x + 'px';
+        particle.style.top = y + 'px';
+        const angle = (Math.PI * 2 * i) / particleCount;
+        const velocity = 50 + Math.random() * 50;
+        particle.style.setProperty('--tx', Math.cos(angle) * velocity + 'px');
+        particle.style.setProperty('--ty', Math.sin(angle) * velocity + 'px');
+        els.field.appendChild(particle);
+        setTimeout(() => particle.remove(), 800);
+      }
+    }
+
+    function updateNestAppearance() {
+      const lvl = state.upgrades.nest + 1;
+      els.nest.classList.remove('golden', 'diamond');
+      if (lvl >= 100) { els.nest.classList.add('diamond'); els.nest.textContent = '👑 巢'; }
+      else if (lvl >= 50) { els.nest.classList.add('golden'); els.nest.textContent = '💎 巢'; }
+      else { els.nest.textContent = `🏠 Lv.${lvl}`; }
+    }
+
+    function checkAchievements() {
+      let newUnlock = false;
+      CONFIG.achievements.forEach(ach => {
+        if (!state.achievements.includes(ach.id) && state.coins >= ach.target) {
+          state.achievements.push(ach.id);
+          newUnlock = true;
+          showToast(`🏆 解鎖成就: ${ach.name}!`);
+          Audio.play('achievement');
+        }
+      });
+      if (newUnlock) renderAchievements();
+    }
+
+    function renderAchievements() {
+      els.achievementList.innerHTML = '';
+      CONFIG.achievements.forEach(ach => {
+        const unlocked = state.achievements.includes(ach.id);
+        const div = document.createElement('div');
+        div.className = `achievement ${unlocked ? 'unlocked' : ''}`;
+        div.innerHTML = `<div class="achievement-header"><span class="achievement-title">${ach.icon} ${ach.name}</span><span>${unlocked ? '✅' : '🔒'}</span></div><div class="achievement-desc">${ach.desc}</div>`;
+        els.achievementList.appendChild(div);
+      });
+    }
+
+    function updateFactoryUI() {
+      els.factoryList.innerHTML = '';
+      CONFIG.factoryItems.forEach(item => {
+        const lvl = state.factoryLevels[item.id];
+        const cost = getFactoryUpgradeCost(item.id);
+        const interval = getFactoryInterval(item.id);
+        const div = document.createElement('div');
+        div.className = 'factory-item';
+        div.innerHTML = `
+          <img src="${item.src}">
+          <div class="factory-info">
+            <div class="factory-name">${item.name} ${lvl > 0 ? `<span class="lvl-badge">Lv.${lvl}</span>` : ''}</div>
+            <div class="factory-desc">${lvl > 0 ? `產出: ${interval.toFixed(1)}秒/次` : '尚未解鎖'}</div>
+          </div>
+          <button class="factory-btn" data-id="${item.id}" ${state.coins < cost ? 'disabled' : ''}>
+            升級 💰${formatNumber(cost)}
+          </button>
+        `;
+        els.factoryList.appendChild(div);
+      });
+      els.factoryList.querySelectorAll('.factory-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.id;
+          const cost = getFactoryUpgradeCost(id);
+          if (state.coins >= cost) {
+            state.coins -= cost;
+            state.factoryLevels[id]++;
+            state.factoryTimers[id] = 0;
+            Audio.play('unlock');
+            showToast(`🔧 升級: ${CONFIG.factoryItems.find(i=>i.id===id).name} Lv.${state.factoryLevels[id]}`);
+            updateUI();
+          }
+        });
+      });
+    }
+
+    function updateInsectUI() {
+      els.insectList.innerHTML = '';
+      CONFIG.insects.forEach(insect => {
+        const isUnlocked = state.insectsUnlocked[insect.id];
+        const count = state.insectCounts[insect.id] || 0;
+        const div = document.createElement('div');
+        div.className = `insect-entry ${isUnlocked ? 'unlocked' : ''}`;
+        
+        if (insect.default) {
+          div.innerHTML = `<img src="${insect.src}"><div class="insect-info"><div class="insect-name">${insect.name} x${count}</div><div class="insect-desc">${insect.desc}</div></div><span class="insect-badge">預設</span>`;
+        } else if (isUnlocked) {
+          div.innerHTML = `<img src="${insect.src}"><div class="insect-info"><div class="insect-name">${insect.name} x${count}</div><div class="insect-desc">${insect.desc}</div></div><button class="insect-btn" data-spawn="${insect.id}">產生 💰${formatNumber(insect.cost)}</button>`;
+        } else {
+          div.innerHTML = `<img src="${insect.src}"><div class="insect-info"><div class="insect-name">${insect.name}</div><div class="insect-desc">${insect.desc}</div></div><button class="insect-btn" data-unlock="${insect.id}">💰${formatNumber(insect.cost)}</button>`;
+        }
+        els.insectList.appendChild(div);
+      });
+      els.insectList.querySelectorAll('[data-unlock]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.unlock;
+          const insect = CONFIG.insects.find(i => i.id === id);
+          if (state.coins >= insect.cost && !state.insectsUnlocked[id]) {
+            state.coins -= insect.cost; state.insectsUnlocked[id] = true; state.insectCounts[id] = 1;
+            Audio.play('unlock'); showToast(`🔓 解鎖並產生: ${insect.name}!`); updateUI();
+          }
+        });
+      });
+      els.insectList.querySelectorAll('[data-spawn]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.spawn;
+          const insect = CONFIG.insects.find(i => i.id === id);
+          if (state.coins >= insect.cost && getTotalAnts() < getMaxAnts()) {
+            state.coins -= insect.cost; state.insectCounts[id] = (state.insectCounts[id] || 0) + 1;
+            spawnInsect(id); Audio.play('click'); showToast(`✅ 產生: ${insect.name}!`); updateUI();
+          } else if (getTotalAnts() >= getMaxAnts()) { showToast('⚠️ 數量已達上限!'); }
+        });
+      });
+    }
+
+    function updateSellUI() {
+      els.sellGrid.innerHTML = '';
+      CONFIG.insects.forEach(insect => {
+        if (insect.default) return;
+        const count = state.insectCounts[insect.id] || 0;
+        if (count <= 0) return;
+        const sellPrice = Math.floor(insect.cost * 0.8);
+        const btn = document.createElement('button');
+        btn.className = 'sell-btn';
+        btn.innerHTML = `${insect.name} x${count}<br>賣 1 隻 💰${formatNumber(sellPrice)}`;
+        btn.onclick = () => sellInsect(insect.id);
+        els.sellGrid.appendChild(btn);
+      });
+    }
+
+    function sellInsect(type) {
+      const insect = CONFIG.insects.find(i => i.id === type);
+      if (!insect || state.insectCounts[type] <= 0) return;
+      const sellPrice = Math.floor(insect.cost * 0.8);
+      state.coins += sellPrice;
+      state.insectCounts[type]--;
+      const entity = state.entities.find(e => e.type === type);
+      if (entity) {
+        entity.el.remove();
+        state.entities = state.entities.filter(e => e !== entity);
+      }
+      Audio.play('sell');
+      showToast(`💸 販售 ${insect.name} 獲得 ${formatNumber(sellPrice)} 金幣`);
+      updateUI();
+    }
+
+    function updateRedeemUI() {
+      els.cloverDisplay.textContent = state.clovers;
+      const progress = (state.foodsPicked % 100) / 100 * 100;
+      els.cloverProgress.style.width = progress + '%';
+      const redeems = [
+        { id: 'coffee', name: '☕ 咖啡豆', cost: 5, desc: '50%螞蟻速度+25%, 3秒', icon: '☕' },
+        { id: 'worker', name: '🐜 工', cost: 8, desc: '速度x1.5, 報酬x1.5, 20次後死亡', icon: '🐜' },
+        { id: 'rain', name: '🌧️ 雨天', cost: 10, desc: '30秒, 生成5-10水果, 速度減半', icon: '🌧️' },
+        { id: 'butterfly', name: '🦋 蝴蝶', cost: 20, desc: '速度x3.5, 報酬x0.8', icon: '🦋' },
+        { id: 'sunny', name: '☀️ 大晴天', cost: 25, desc: '30秒, 所有螞蟻速度x1.5', icon: '☀️' }
+      ];
+      els.redeemList.innerHTML = '';
+      redeems.forEach(item => {
+        const div = document.createElement('div');
+        div.className = 'clover-redeem';
+        div.innerHTML = `
+          <img src="${ASSETS.clover}" alt="${item.icon}">
+          <div class="redeem-info">
+            <div class="redeem-name">${item.name}</div>
+            <div class="redeem-desc">${item.desc}</div>
+          </div>
+          <button class="redeem-btn" data-id="${item.id}" ${state.clovers < item.cost ? 'disabled' : ''}>
+            ${item.cost} 🍀
+          </button>
+        `;
+        els.redeemList.appendChild(div);
+      });
+      els.redeemList.querySelectorAll('.redeem-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.id;
+          const cost = redeems.find(r => r.id === id).cost;
+          if (state.clovers >= cost) {
+            state.clovers -= cost;
+            redeemItem(id);
+            updateUI();
+          }
+        });
+      });
+    }
+
+    function redeemItem(id) {
+      switch(id) {
+        case 'coffee':
+          state.coffeeActive = true;
+          state.coffeeEnd = Date.now() + 3000;
+          els.coffeeIndicator.classList.add('active');
+          Audio.play('coffee');
+          showToast('☕ 咖啡豆生效！50%螞蟻速度提升');
+          setTimeout(() => {
+            state.coffeeActive = false;
+            els.coffeeIndicator.classList.remove('active');
+            updateUI();
+          }, 3000);
+          break;
+        case 'worker':
+          spawnWorkerAnt();
+          Audio.play('clover');
+          showToast('🐜 工已產生！');
+          break;
+        case 'rain':
+          state.rainActive = true;
+          state.rainEnd = Date.now() + 30000;
+          els.playArea.classList.add('raining');
+          els.weatherTimer.className = 'weather-timer rain';
+          els.weatherTimer.textContent = '🌧️ 30秒';
+          Audio.play('rain');
+          showToast('🌧️ 雨天來臨！生成水果中...');
+          const fruitCount = 5 + Math.floor(Math.random() * 6);
+          for (let i = 0; i < fruitCount; i++) {
+            setTimeout(() => {
+              const fruitConfig = CONFIG.foods[Math.floor(Math.random() * 4)];
+              if (fruitConfig) spawnFood(fruitConfig, true);
+            }, i * 200);
+          }
+          setTimeout(() => {
+            state.rainActive = false;
+            els.playArea.classList.remove('raining');
+            els.weatherTimer.className = 'weather-timer';
+            updateUI();
+          }, 30000);
+          break;
+        case 'butterfly':
+          spawnButterfly();
+          Audio.play('butterfly');
+          showToast('🦋 蝴蝶已獲得！');
+          break;
+        case 'sunny':
+          state.sunnyActive = true;
+          state.sunnyEnd = Date.now() + 30000;
+          els.playArea.classList.add('sunny');
+          els.weatherTimer.className = 'weather-timer sunny';
+          els.weatherTimer.textContent = '☀️ 30秒';
+          Audio.play('sunny');
+          showToast('☀️ 大晴天！所有螞蟻加速');
+          setTimeout(() => {
+            state.sunnyActive = false;
+            els.playArea.classList.remove('sunny');
+            els.weatherTimer.className = 'weather-timer';
+            updateUI();
+          }, 30000);
+          break;
+      }
+    }
+
+    function spawnWorkerAnt() {
+      const img = document.createElement('img');
+      img.className = 'worker worker-ant';
+      img.src = ASSETS.worker;
+      els.field.appendChild(img);
+      state.entities.push({ 
+        id: Date.now() + Math.random(), type: 'worker-ant', el: img, 
+        x: state.nestPos.x + (Math.random() - 0.5) * 20, y: state.nestPos.y + 10 + Math.random() * 10, 
+        state: 'idle', target: null, cargo: null, rewardValue: 0,
+        deliverCount: 0, maxDeliver: 20, cooperationTarget: null
+      });
+      state.workerAnts++;
+    }
+
+    function spawnButterfly() {
+      const img = document.createElement('img');
+      img.className = 'worker butterfly';
+      img.src = ASSETS.butterfly;
+      els.field.appendChild(img);
+      state.entities.push({ 
+        id: Date.now() + Math.random(), type: 'butterfly', el: img, 
+        x: state.nestPos.x + (Math.random() - 0.5) * 20, y: state.nestPos.y + 10 + Math.random() * 10, 
+        state: 'idle', target: null, cargo: null, rewardValue: 0, cooperationTarget: null
+      });
+      state.butterflies++;
+    }
+
+    function updateUI() {
+      els.coins.textContent = formatNumber(state.coins);
+      els.antCount.textContent = `${getTotalAnts()}/${getMaxAnts()}`;
+      els.antSpeed.textContent = `${(1 + state.upgrades.speed * 0.25).toFixed(1)}x`;
+      els.nestLv.textContent = state.upgrades.nest + 1;
+      els.cloverCount.textContent = state.clovers;
+      
+      // 更新統計資料
+      els.totalItemsSold.textContent = formatNumber(state.totalItemsSold);
+      els.totalMoneyEarned.textContent = formatNumber(state.totalMoneyEarned);
+      
+      updateNestAppearance();
+      checkAchievements();
+
+      els.foodShop.innerHTML = '';
+      CONFIG.foods.forEach(f => {
+        const btn = document.createElement('button');
+        btn.className = `btn ${state.coins >= f.cost ? 'primary' : ''}`;
+        btn.disabled = state.coins < f.cost || getFoodCount() >= MAX_FOODS;
+        btn.innerHTML = `<div class="btn-content"><span class="btn-label"><img src="${f.src}" width="18" height="18">${f.name}</span><span>💰${formatNumber(f.cost)}</span></div><div class="btn-reward">回報: +${f.reward} | 場上: ${getFoodCount()}/${MAX_FOODS}</div>`;
+        btn.onclick = () => spawnFood(f);
+        els.foodShop.appendChild(btn);
+      });
+
+      els.upgradeShop.innerHTML = '';
+      Object.entries(CONFIG.upgrades).forEach(([key, cfg]) => {
+        const cost = getCost(key);
+        const btn = document.createElement('button');
+        btn.className = 'btn'; 
+        btn.disabled = state.coins < cost;
+        let tooltip = '';
+        if (key === 'speed') tooltip = `目前速度倍率: ${(1 + state.upgrades.speed * 0.25).toFixed(2)}x\n每級提升 25% 移動速度`;
+        else if (key === 'count') tooltip = `目前上限: ${getMaxAnts()}\n每級增加 1 個出動名額\n升級後立即產生 1 隻黑蟻`;
+        else if (key === 'nest') tooltip = `目前被動收入: ${getPassive()} 金幣/秒\n每級增加 3 容量 + 2 金幣/秒`;
+        btn.setAttribute('data-tooltip', tooltip);
+        btn.innerHTML = `<div class="btn-content"><span class="btn-label">${cfg.name} (Lv.${state.upgrades[key]})</span><span>💰${formatNumber(cost)}</span></div><div class="btn-reward">${cfg.desc}</div>`;
+        btn.onclick = () => buyUpgrade(key);
+        els.upgradeShop.appendChild(btn);
+      });
+
+      updateFactoryUI();
+      updateRedeemUI();
+      updateInsectUI();
+      updateSellUI();
+    }
+
+    function getFactoryInterval(id) {
+      const cfg = CONFIG.factoryItems.find(i => i.id === id);
+      const lvl = state.factoryLevels[id];
+      if (lvl === 0) return Infinity;
+      return Math.max(10, cfg.baseInterval / Math.pow(2, lvl - 1));
+    }
+    function getFactoryUpgradeCost(id) {
+      const cfg = CONFIG.factoryItems.find(i => i.id === id);
+      const lvl = state.factoryLevels[id];
+      return Math.floor(cfg.baseCost * Math.pow(2.5, lvl));
+    }
+
+    function spawnFood(config, isFactory = false) {
+      if (getFoodCount() >= MAX_FOODS) { if (!isFactory) showToast('⚠️ 場上食物已達上限!'); return; }
+      if (!isFactory) { if (state.coins < config.cost) return; state.coins -= config.cost; Audio.play('click'); }
+      const img = document.createElement('img');
+      img.className = 'food'; img.src = config.src;
+      img.onerror = function() { this.style.background = config.color; this.style.borderRadius = '50%'; };
+      const margin = 35;
+      img.style.left = margin + Math.random() * (state.fieldSize.w - margin * 2) + 'px';
+      img.style.top = margin + Math.random() * (state.fieldSize.h * 0.6) + 'px';
+      els.field.appendChild(img);
+      state.entities.push({ 
+        id: Date.now() + Math.random(), 
+        type: 'food', 
+        el: img, 
+        x: parseFloat(img.style.left), 
+        y: parseFloat(img.style.top), 
+        config, 
+        picked: false,
+        pickedBy: [],
+        cooperationPartner: null
+      });
+      if (!isFactory) updateUI();
+    }
+
+    function buyUpgrade(type) {
+      const cost = getCost(type);
+      if (state.coins < cost) return;
+      state.coins -= cost; 
+      state.upgrades[type]++;
+      if (type === 'count') { state.insectCounts.ant = (state.insectCounts.ant || 0) + 1; spawnInsect('ant'); }
+      Audio.play('upgrade'); showToast(`升級: ${CONFIG.upgrades[type].name}`); updateUI();
+    }
+
+    function spawnInsect(type) {
+      const insect = CONFIG.insects.find(i => i.id === type);
+      if (!insect) return;
+      const img = document.createElement('img');
+      img.className = `worker ${type}`; img.src = insect.src;
+      els.field.appendChild(img);
+      state.entities.push({ 
+        id: Date.now() + Math.random(), type: type, el: img, 
+        x: state.nestPos.x + (Math.random() - 0.5) * 20, y: state.nestPos.y + 10 + Math.random() * 10, 
+        state: 'idle', target: null, cargo: null, rewardValue: 0, restingUntil: 0, cooperationTarget: null
+      });
+    }
+
+    function spawnRandomBee() {
+      const img = document.createElement('img');
+      img.className = 'worker bee'; img.src = CONFIG.bee.src;
+      els.field.appendChild(img);
+      state.entities.push({ 
+        id: Date.now() + Math.random(), type: 'bee', el: img, 
+        x: state.nestPos.x + (Math.random() - 0.5) * 20, y: state.nestPos.y + 10 + Math.random() * 10, 
+        state: 'idle', target: null, cargo: null, rewardValue: 0, isRandomBee: true, cooperationTarget: null
+      });
+      Audio.play('bee');
+    }
+
+    function showFloatText(x, y, text, color = '#22c55e') {
+      const el = document.createElement('div');
+      el.className = 'float-text'; el.textContent = text;
+      el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.color = color;
+      els.field.appendChild(el); setTimeout(() => el.remove(), 1000);
+    }
+
+    function showToast(msg) {
+      els.toast.textContent = msg; els.toast.classList.add('show');
+      setTimeout(() => els.toast.classList.remove('show'), 2000);
+    }
+
+    // 🔥 核心修復：存檔函數
+    function saveGame() {
+      state.lastSave = Date.now();
+      localStorage.setItem('antGameSave', JSON.stringify(state));
+      // 不顯示 toast 避免干擾，但可以在控制台輸出
+      // console.log('Game saved at', new Date(state.lastSave).toLocaleTimeString());
+    }
+
+    // 🔥 核心修復：讀檔函數（修正離線收益計算）
+    function loadGame() {
+      const saved = localStorage.getItem('antGameSave');
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          
+          // 合併舊存檔與新狀態（防止版本更新遺失資料）
+          state = { ...state, ...parsed };
+          
+          // 🔑 保護機制：確保 lastSave 一定存在
+          const lastTime = state.lastSave || Date.now();
+          
+          // 計算離線時間（最多計算 1 小時，避免異常值）
+          const offlineSec = Math.min((Date.now() - lastTime) / 1000, 3600);
+          
+          // 計算離線收益
+          const gain = Math.floor(offlineSec * (10 + state.upgrades.nest * 2) * (1 + state.upgrades.speed * 0.2));
+          
+          if (gain > 0) { 
+            state.coins = Math.min(MAX_COINS, state.coins + gain); 
+            showToast(`🌙 離線收益: +${formatNumber(gain)} 金幣`); 
+          }
+          
+          // 🔑 關鍵修正：立即更新 lastSave 並存檔，避免下次讀檔時重複計算
+          state.lastSave = Date.now();
+          saveGame();
+          
+        } catch (e) { 
+          console.error('存檔讀取失敗:', e); 
+          // 如果讀檔失敗，使用預設狀態並立即存檔
+          state.lastSave = Date.now();
+          saveGame();
+        }
+      } else {
+        // 首次遊玩，立即存檔建立初始狀態
+        saveGame();
+      }
+    }
+
+    function resetGame() { 
+      if (confirm('確定要重置所有進度嗎？')) { 
+        localStorage.removeItem('antGameSave'); 
+        location.reload(); 
+      } 
+    }
+
+    function init() {
+      const rect = els.field.getBoundingClientRect();
+      state.fieldSize = { w: rect.width, h: rect.height };
+      const nestRect = els.nest.getBoundingClientRect();
+      state.nestPos = { x: nestRect.left + nestRect.width/2 - rect.left, y: nestRect.top + nestRect.height/2 - rect.top };
+
+      loadGame(); renderAchievements(); updateUI();
+      
+      els.nest.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.coins < MAX_COINS) {
+          state.coins = Math.min(MAX_COINS, state.coins + 1);
+          state.totalClicks++;
+          const rect = els.nest.getBoundingClientRect();
+          const fieldRect = els.field.getBoundingClientRect();
+          const x = rect.left + rect.width/2 - fieldRect.left;
+          const y = rect.top + rect.height/2 - fieldRect.top;
+          createParticles(x, y);
+          showFloatText(x, y - 20, '+1💰', '#fbbf24');
+          Audio.play('nest');
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' && state.coins < MAX_COINS) {
+          e.preventDefault();
+          els.nest.click();
+        }
+      });
+
+      // 每 30 秒自動存檔
+      setInterval(saveGame, 30000);
+      
+      document.getElementById('save-btn').onclick = saveGame;
+      document.getElementById('reset-btn').onclick = resetGame;
+      
+      window.addEventListener('resize', () => {
+        const r = els.field.getBoundingClientRect(); state.fieldSize = { w: r.width, h: r.height };
+        const nr = els.nest.getBoundingClientRect(); state.nestPos = { x: nr.left + nr.width/2 - r.left, y: nr.top + nr.height/2 - r.top };
+      });
+      
+      lastTime = performance.now(); requestAnimationFrame(gameLoop);
+    }
+
+    function update(dt) {
+      const baseSpeed = getSpeed();
+      const maxAnts = getMaxAnts();
+      state.coins = Math.min(MAX_COINS, state.coins + getPassive() * dt);
+
+      CONFIG.factoryItems.forEach(item => {
+        const lvl = state.factoryLevels[item.id];
+        if (lvl > 0) {
+          state.factoryTimers[item.id] = (state.factoryTimers[item.id] || 0) + dt;
+          const interval = getFactoryInterval(item.id);
+          if (state.factoryTimers[item.id] >= interval) {
+            state.factoryTimers[item.id] -= interval;
+            const foodConfig = CONFIG.foods.find(f => f.id === item.id);
+            if (foodConfig) spawnFood(foodConfig, true);
+          }
+        }
+      });
+
+      beeTimer += dt * 1000;
+      if (beeTimer >= state.nextBeeSpawn) {
+        spawnRandomBee();
+        beeTimer = 0;
+        state.nextBeeSpawn = 60000 + Math.random() * 60000;
+      }
+
+      CONFIG.insects.forEach(insect => {
+        const target = state.insectCounts[insect.id] || 0;
+        const current = state.entities.filter(e => e.type === insect.id).length;
+        if (current < target && getTotalAnts() < maxAnts) spawnInsect(insect.id);
+      });
+
+      if (state.rainActive) els.weatherTimer.textContent = `🌧️ ${Math.ceil((state.rainEnd - Date.now()) / 1000)}秒`;
+      else if (state.sunnyActive) els.weatherTimer.textContent = `☀️ ${Math.ceil((state.sunnyEnd - Date.now()) / 1000)}秒`;
+
+      const entitiesToRemove = [];
+      const now = Date.now();
+      
+      const melons = state.entities.filter(e => e.type === 'food' && e.config.weight === 2 && !e.picked);
+      melons.forEach(melon => {
+        const availableAnts = state.entities.filter(e => 
+          e.type !== 'food' && 
+          e.state === 'idle' && 
+          !e.cooperatingWith &&
+          !e.target
+        );
+        
+        const antsByType = {};
+        availableAnts.forEach(ant => {
+          if (!antsByType[ant.type]) antsByType[ant.type] = [];
+          antsByType[ant.type].push(ant);
+        });
+        
+        for (const type in antsByType) {
+          if (antsByType[type].length >= 2) {
+            const ant1 = antsByType[type][0];
+            const ant2 = antsByType[type][1];
+            
+            melon.picked = true;
+            melon.pickedBy = [ant1.id, ant2.id];
+            
+            ant1.target = melon;
+            ant1.state = 'going_to_food';
+            ant1.cooperatingWith = ant2.id;
+            ant1.cargoSrc = melon.config.src;
+            ant1.rewardValue = melon.config.reward;
+            ant1.el.classList.add('cooperating');
+            
+            ant2.target = melon;
+            ant2.state = 'going_to_food';
+            ant2.cooperatingWith = ant1.id;
+            ant2.cargoSrc = melon.config.src;
+            ant2.rewardValue = melon.config.reward;
+            ant2.el.classList.add('cooperating');
+            
+            showToast(`🤝 ${type} x2 合作搬運西瓜！`);
+            break;
+          }
+        }
+      });
+      
+      state.entities.forEach(ent => {
+        if (ent.type !== 'food') {
+          if (ent.type === 'mantis' && ent.restingUntil > now) {
+            ent.el.classList.add('resting');
+            return;
+          } else {
+            ent.el.classList.remove('resting');
+          }
+
+          let additiveBonus = 0;
+          let multiplicativeBonus = 1.0;
+
+          if (ent.type === 'worker-ant') multiplicativeBonus *= 1.5;
+          else if (ent.type === 'butterfly') multiplicativeBonus *= 3.5;
+          else if (ent.type === 'waterStrider') {
+            if (state.rainActive) multiplicativeBonus *= 2.0;
+            else multiplicativeBonus *= 0.75;
+          }
+          else {
+            const insectConfig = CONFIG.insects.find(i => i.id === ent.type);
+            if (insectConfig) multiplicativeBonus *= insectConfig.speedMult;
+          }
+
+          if (state.rainActive && ent.type !== 'waterStrider') multiplicativeBonus *= 0.5;
+          if (state.sunnyActive) additiveBonus += 0.5;
+
+          if (state.coffeeActive && !ent.isRandomBee) {
+            const hash = ent.id.toString().split('').reduce((a, b) => a + b.charCodeAt(0), 0);
+            if (hash % 2 === 0) additiveBonus += 0.25;
+          }
+
+          if (ent.cooperatingWith && ent.target && ent.target.config.weight === 2) {
+            multiplicativeBonus *= 0.5;
+          }
+
+          const finalSpeed = baseSpeed * (1 + additiveBonus) * multiplicativeBonus;
+
+          let tx = state.nestPos.x, ty = state.nestPos.y;
+          if (ent.state === 'going_to_food' && ent.target) { tx = ent.target.x; ty = ent.target.y; }
+          else if (ent.state === 'leaving') { ty = -60; }
+
+          const dx = tx - ent.x, dy = ty - ent.y;
+          const dist = Math.hypot(dx, dy);
+          const move = finalSpeed * (dt / 16);
+
+          if (dist < move) { 
+            ent.x = tx; ent.y = ty; 
+            ent.el.style.transform = `translate(-50%, -50%)`; 
+          } else {
+            ent.x += (dx / dist) * move; ent.y += (dy / dist) * move;
+            const angle = Math.atan2(dy, dx) * (180 / Math.PI);
+            ent.el.style.transform = `translate(-50%, -50%) rotate(${angle + 90}deg)`;
+          }
+          ent.el.style.left = ent.x + 'px'; ent.el.style.top = ent.y + 'px';
+
+          if (ent.state === 'leaving' && ent.y < -40) { 
+            ent.el.remove(); entitiesToRemove.push(ent); 
+            if (ent.type === 'worker-ant') state.workerAnts--;
+            if (ent.type === 'butterfly') state.butterflies--;
+            return; 
+          }
+
+          if (dist < 28) {
+            if (ent.state === 'idle') {
+              const insectConfig = CONFIG.insects.find(i => i.id === ent.type);
+              const strength = insectConfig ? insectConfig.strength : 1;
+              
+              if (strength >= 2) {
+                const regularFoods = state.entities.filter(e => e.type === 'food' && !e.picked && e.config.weight === 1);
+                if (regularFoods.length >= 2) {
+                  const food1 = regularFoods[0];
+                  const food2 = regularFoods[1];
+                  
+                  food1.picked = true;
+                  food2.picked = true;
+                  
+                  ent.target = food1;
+                  ent.secondTarget = food2;
+                  ent.state = 'going_to_food';
+                  ent.cargoSrc = food1.config.src;
+                  ent.rewardValue = food1.config.reward + food2.config.reward;
+                  ent.isCarryingTwo = true;
+                }
+              }
+              
+              if (!ent.target) {
+                const regularFood = state.entities.find(e => e.type === 'food' && !e.picked && e.config.weight === 1);
+                if (regularFood) {
+                  regularFood.picked = true;
+                  ent.target = regularFood;
+                  ent.state = 'going_to_food';
+                  ent.cargoSrc = regularFood.config.src;
+                  ent.rewardValue = regularFood.config.reward;
+                }
+              }
+            } else if (ent.state === 'going_to_food') {
+              if (ent.target && ent.target.config.weight === 2) {
+                const partner = state.entities.find(e => e.id === ent.cooperatingWith);
+                const partnerDist = partner ? Math.hypot(partner.x - ent.target.x, partner.y - ent.target.y) : 999;
+                
+                if (partnerDist < 28) {
+                  ent.state = 'carrying';
+                  const cargo = document.createElement('img'); cargo.className = 'cargo'; cargo.src = ent.cargoSrc;
+                  ent.el.appendChild(cargo); ent.cargo = cargo;
+                  
+                  if (!ent.target.el.parentNode) {
+                    entitiesToRemove.push(ent.target);
+                  } else {
+                    ent.target.el.remove();
+                  }
+                  
+                  ent.el.classList.remove('cooperating');
+                  Audio.play('pickup');
+                }
+              } else {
+                ent.state = 'carrying';
+                const cargo = document.createElement('img'); cargo.className = 'cargo'; cargo.src = ent.cargoSrc;
+                ent.el.appendChild(cargo); ent.cargo = cargo;
+                
+                if (ent.secondTarget) {
+                  ent.secondTarget.el.remove();
+                }
+                
+                entitiesToRemove.push(ent.target); ent.target.el.remove(); ent.target = null;
+                if (ent.secondTarget) ent.secondTarget = null;
+                Audio.play('pickup');
+              }
+            } else if (ent.state === 'carrying') {
+              let rewardMult = 1;
+              if (ent.type === 'worker-ant') rewardMult = 1.5;
+              else if (ent.type === 'butterfly') rewardMult = 0.8;
+              else if (ent.isRandomBee) rewardMult = CONFIG.bee.rewardMult;
+              else if (ent.type === 'waterStrider') {
+                if (state.rainActive) rewardMult = 2.0;
+                else rewardMult = 0.75;
+              }
+              else {
+                const insectConfig = CONFIG.insects.find(i => i.id === ent.type);
+                if (insectConfig) rewardMult = insectConfig.rewardMult;
+              }
+              
+              const reward = Math.floor((ent.rewardValue || 0) * rewardMult);
+              state.coins = Math.min(MAX_COINS, state.coins + reward);
+              state.totalMoneyEarned += reward;
+              state.totalItemsSold += ent.isCarryingTwo ? 2 : 1;
+              showFloatText(ent.x, ent.y - 25, `+${reward}💰`, ent.type === 'butterfly' ? '#a855f7' : ent.isRandomBee ? '#38bdf8' : '#22c55e');
+              Audio.play('deliver');
+
+              state.foodsPicked++;
+              if (state.foodsPicked % 100 === 0) {
+                state.clovers++;
+                showToast(`🍀 獲得 1 片幸運草！(累計 ${state.clovers})`);
+                Audio.play('clover');
+              }
+
+              if (ent.type === 'worker-ant') {
+                ent.deliverCount++;
+                if (ent.deliverCount >= ent.maxDeliver) {
+                  if (ent.cargo) { ent.cargo.remove(); ent.cargo = null; }
+                  ent.el.remove(); entitiesToRemove.push(ent);
+                  state.workerAnts--;
+                  showToast('🐜 工已退役（完成20次任務）');
+                  return;
+                }
+              }
+              
+              if (ent.type === 'mantis') {
+                ent.restingUntil = now + 5000;
+              }
+              
+              if (ent.cargo) { ent.cargo.remove(); ent.cargo = null; }
+              ent.el.src = CONFIG.insects.find(i => i.id === ent.type)?.src || 
+                           (ent.type === 'worker-ant' ? ASSETS.worker : 
+                            ent.type === 'butterfly' ? ASSETS.butterfly : CONFIG.bee.src);
+              
+              if (ent.cooperatingWith) {
+                const partner = state.entities.find(e => e.id === ent.cooperatingWith);
+                if (partner) {
+                  partner.cooperatingWith = null;
+                }
+                ent.cooperatingWith = null;
+              }
+              
+              if (ent.isRandomBee) { ent.state = 'leaving'; }
+              else { ent.state = 'idle'; ent.rewardValue = 0; ent.isCarryingTwo = false; ent.x = state.nestPos.x + (Math.random() - 0.5) * 20; ent.y = state.nestPos.y + 10; }
+            }
+          }
+        }
+      });
+
+      if (entitiesToRemove.length > 0) state.entities = state.entities.filter(e => !entitiesToRemove.includes(e));
+      if (Math.floor(performance.now() / 500) !== Math.floor((performance.now() - dt*1000) / 500)) updateUI();
+    }
+
+    function gameLoop(now) {
+      const dt = Math.min((now - lastTime) / 1000, 0.1);
+      lastTime = now; update(dt);
+      gameLoopId = requestAnimationFrame(gameLoop);
+    }
+
+    window.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
